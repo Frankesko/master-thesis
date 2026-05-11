@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC "-//Uppaal Team//DTD Flat System 1.6//EN" "http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd">
+<nta>
+<declaration><![CDATA[
+// S4-naive: concurrent CNP allocation with reservation and unreliable completion reporting.
+// Communication is ideal for CFP/award, but the done message can be delayed or lost.
+// This model separates physical task completion from manager-observed completion.
+
+const int N = 3;
+const int TASKS = 2;
+
+typedef int[0,N-1] UAV;
+typedef int[0,TASKS-1] TaskId;
+
+const int INF = 999;
+const int MIN_NET_DELAY = 1;
+const int MAX_NET_DELAY = 5;
+const int TIMEOUT_T = 10;
+const int MAX_TIMEOUTS = 2;
+
+int bid[N][TASKS] = {
+  {2, 4},
+  {3, 1},
+  {1, 3}
+};
+
+chan award[TASKS][N];
+chan send_done[TASKS];
+chan deliver_done[TASKS];
+
+int assignedToTask[TASKS] = {-1, -1};
+int assignedCount[TASKS] = {0, 0};
+int activeTasks[N] = {0, 0, 0};
+bool reserved[N] = {false, false, false};
+bool completedTask[TASKS] = {false, false};
+
+bool physicallyCompleted[TASKS] = {false, false};
+bool managerCompleted[TASKS] = {false, false};
+
+bool doneLost = false;
+bool doneDelayed = false;
+
+int timeoutCount = 0;
+
+int selectBestAvailable(int t)
+{
+  int best = -1;
+  int bestBid = INF;
+
+  if (!completedTask[t] && !reserved[0] && activeTasks[0] == 0 && bid[0][t] < bestBid) {
+    best = 0;
+    bestBid = bid[0][t];
+  }
+
+  if (!completedTask[t] && !reserved[1] && activeTasks[1] == 0 && bid[1][t] < bestBid) {
+    best = 1;
+    bestBid = bid[1][t];
+  }
+
+  if (!completedTask[t] && !reserved[2] && activeTasks[2] == 0 && bid[2][t] < bestBid) {
+    best = 2;
+    bestBid = bid[2][t];
+  }
+
+  return best;
+}
+
+void assignTask(int t, int u)
+{
+  assignedToTask[t] = u;
+  assignedCount[t] = 1;
+  reserved[u] = true;
+  activeTasks[u]++;
+}
+
+void releaseAfterTimeout(int t)
+{
+  int u = assignedToTask[t];
+
+  if (u >= 0) {
+    if (activeTasks[u] > 0) {
+      activeTasks[u]--;
+    }
+    reserved[u] = false;
+  }
+
+  assignedToTask[t] = -1;
+  assignedCount[t] = 0;
+}
+
+void finishAtManager(int t)
+{
+  int u = assignedToTask[t];
+
+  completedTask[t] = true;
+  managerCompleted[t] = true;
+
+  if (u >= 0) {
+    if (activeTasks[u] > 0) {
+      activeTasks[u]--;
+    }
+    reserved[u] = false;
+  }
+}
+
+]]></declaration>
+
+<template>
+<name>Manager</name>
+<parameter>const int t</parameter>
+<declaration><![CDATA[
+clock x;
+]]></declaration>
+<location id="M_Select" x="0" y="0"><name x="0" y="-20">Select</name></location>
+<location id="M_Waiting" x="350" y="0"><name x="350" y="-20">WaitingDone</name><label kind="invariant" x="350" y="20"><![CDATA[x <= TIMEOUT_T]]></label></location>
+
+<location id="M_Completed" x="700" y="-100"><name x="700" y="-120">Completed</name></location>
+<location id="M_Failed" x="700" y="150"><name x="700" y="130">Failed</name></location>
+<init ref="M_Select"/>
+<transition><source ref="M_Select"/><target ref="M_Waiting"/><label kind="guard" x="0" y="0"><![CDATA[selectBestAvailable(t) == 0]]></label><label kind="synchronisation" x="0" y="0"><![CDATA[award[t][0]!]]></label><label kind="assignment" x="0" y="0"><![CDATA[assignTask(t, 0), x = 0]]></label></transition>
+<transition><source ref="M_Select"/><target ref="M_Waiting"/><label kind="guard" x="0" y="0"><![CDATA[selectBestAvailable(t) == 1]]></label><label kind="synchronisation" x="0" y="0"><![CDATA[award[t][1]!]]></label><label kind="assignment" x="0" y="0"><![CDATA[assignTask(t, 1), x = 0]]></label></transition>
+<transition><source ref="M_Select"/><target ref="M_Waiting"/><label kind="guard" x="0" y="0"><![CDATA[selectBestAvailable(t) == 2]]></label><label kind="synchronisation" x="0" y="0"><![CDATA[award[t][2]!]]></label><label kind="assignment" x="0" y="0"><![CDATA[assignTask(t, 2), x = 0]]></label></transition>
+<transition><source ref="M_Select"/><target ref="M_Failed"/><label kind="guard" x="0" y="0"><![CDATA[selectBestAvailable(t) == -1]]></label></transition>
+<transition><source ref="M_Waiting"/><target ref="M_Completed"/><label kind="synchronisation" x="0" y="0"><![CDATA[deliver_done[t]?]]></label><label kind="assignment" x="0" y="0"><![CDATA[finishAtManager(t)]]></label></transition>
+<transition><source ref="M_Waiting"/><target ref="M_Select"/><label kind="guard" x="0" y="0"><![CDATA[x >= TIMEOUT_T && timeoutCount < MAX_TIMEOUTS]]></label><label kind="assignment" x="0" y="0"><![CDATA[timeoutCount++, releaseAfterTimeout(t), x = 0]]></label></transition>
+<transition><source ref="M_Waiting"/><target ref="M_Failed"/><label kind="guard" x="0" y="0"><![CDATA[x >= TIMEOUT_T && timeoutCount >= MAX_TIMEOUTS]]></label><label kind="assignment" x="0" y="0"><![CDATA[releaseAfterTimeout(t)]]></label></transition>
+</template>
+
+
+<template>
+<name>Drone</name>
+<parameter>const int id</parameter>
+<declaration><![CDATA[
+clock y;
+
+int currentTask = 0;
+]]></declaration>
+<location id="D_Idle" x="0" y="0"><name x="0" y="-20">Idle</name></location>
+<location id="D_Executing" x="300" y="0"><name x="300" y="-20">Executing</name></location>
+
+<init ref="D_Idle"/>
+<transition><source ref="D_Idle"/><target ref="D_Executing"/><label kind="synchronisation" x="0" y="0"><![CDATA[award[0][id]?]]></label><label kind="assignment" x="0" y="0"><![CDATA[currentTask = 0, y = 0]]></label></transition>
+<transition><source ref="D_Idle"/><target ref="D_Executing"/><label kind="synchronisation" x="0" y="0"><![CDATA[award[1][id]?]]></label><label kind="assignment" x="0" y="0"><![CDATA[currentTask = 1, y = 0]]></label></transition>
+<transition><source ref="D_Executing"/><target ref="D_Idle"/><label kind="guard" x="0" y="0"><![CDATA[y >= 2 + id]]></label><label kind="synchronisation" x="0" y="0"><![CDATA[send_done[currentTask]!]]></label><label kind="assignment" x="0" y="0"><![CDATA[physicallyCompleted[currentTask] = true]]></label></transition>
+
+</template>
+
+
+<template>
+<name>UnreliableDoneChannel</name>
+<parameter>const int t</parameter>
+<declaration><![CDATA[
+clock d;
+]]></declaration>
+<location id="C_Idle" x="0" y="0"><name x="0" y="-20">Idle</name></location>
+<location id="C_InTransit" x="250" y="0"><name x="250" y="-20">InTransit</name><label kind="invariant" x="250" y="20"><![CDATA[d <= MAX_NET_DELAY]]></label></location>
+<init ref="C_Idle"/>
+<transition><source ref="C_Idle"/><target ref="C_InTransit"/><label kind="synchronisation" x="0" y="0"><![CDATA[send_done[t]?]]></label><label kind="assignment" x="0" y="0"><![CDATA[d = 0]]></label></transition>
+<transition><source ref="C_InTransit"/><target ref="C_Idle"/><label kind="guard" x="0" y="0"><![CDATA[d >= MIN_NET_DELAY && d <= MAX_NET_DELAY]]></label><label kind="synchronisation" x="0" y="0"><![CDATA[deliver_done[t]!]]></label><label kind="assignment" x="0" y="0"><![CDATA[doneDelayed = true]]></label></transition>
+<transition><source ref="C_InTransit"/><target ref="C_Idle"/><label kind="guard" x="0" y="0"><![CDATA[d <= MAX_NET_DELAY]]></label><label kind="assignment" x="0" y="0"><![CDATA[doneLost = true]]></label></transition>
+</template>
+
+
+<system><![CDATA[
+M0 = Manager(0);
+M1 = Manager(1);
+
+D0 = Drone(0);
+D1 = Drone(1);
+D2 = Drone(2);
+
+DoneCh0 = UnreliableDoneChannel(0);
+DoneCh1 = UnreliableDoneChannel(1);
+
+system M0, M1, D0, D1, D2, DoneCh0, DoneCh1;
+]]></system>
+
+<queries>
+<query><formula><![CDATA[A[] not deadlock]]></formula><comment>deadlock freedom</comment></query>
+<query><formula><![CDATA[A[] assignedCount[0] <= 1 && assignedCount[1] <= 1]]></formula><comment>unique assignment per task</comment></query>
+<query><formula><![CDATA[A[] activeTasks[0] <= 1 && activeTasks[1] <= 1 && activeTasks[2] <= 1]]></formula><comment>UAV mutual exclusion</comment></query>
+<query><formula><![CDATA[E<> doneLost]]></formula><comment>there exists an execution with done-message loss</comment></query>
+<query><formula><![CDATA[E<> doneDelayed]]></formula><comment>there exists an execution with done-message delay</comment></query>
+<query><formula><![CDATA[E<> physicallyCompleted[0] && !managerCompleted[0]]]></formula><comment>physical completion may be unknown to the manager</comment></query>
+<query><formula><![CDATA[A[] managerCompleted[0] imply physicallyCompleted[0]]]></formula><comment>manager completion is consistent with physical completion</comment></query>
+<query><formula><![CDATA[E<> timeoutCount >= 1]]></formula><comment>timeout remains reachable under unreliable completion reporting</comment></query>
+</queries>
+</nta>

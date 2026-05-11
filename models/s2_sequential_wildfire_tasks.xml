@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
+<nta>
+<declaration>// CNP-v2: Contract Net Protocol with 2 tasks and 3 UAV agents.
+// The manager handles tasks sequentially. Task 0 is initially awarded to D0,
+// which is too slow and times out; the task is then reallocated. Task 1 is
+// allocated after Task 0 completes.
+
+const int N = 3;
+const int T = 2;
+typedef int[0,N-1] drone_t;
+typedef int[0,T-1] task_t;
+
+broadcast chan cfp;
+broadcast chan award;
+broadcast chan timeout;
+chan done;
+
+int activeTask = 0;
+int assignedToTask[T] = {-1, -1};
+int assignedCount[T] = {0, 0};
+int activeTasks[N] = {0, 0, 0};
+int assignmentsTotal = 0;
+int timeoutCount = 0;
+bool completedTask[T] = {false, false};
+bool blocked[N] = {false, false, false};
+
+bool proposed0[N] = {false, false, false};
+bool proposed1[N] = {false, false, false};
+
+// Costs are intentionally abstract. Lower bid wins.
+// For Task 0, D0 is cheapest but too slow; this forces timeout + reallocation.
+// For Task 1, D2 is cheapest among available drones.
+int bid0[N] = {2, 5, 7};
+int bid1[N] = {8, 5, 3};
+
+// D0 cannot complete Task 0 before TIMEOUT_T. Other combinations can complete.
+int exec0[N] = {20, 4, 6};
+int exec1[N] = {7, 5, 4};
+
+const int COLLECT_T = 2;
+const int TIMEOUT_T = 8;
+const int MAX_TIMEOUTS = 3;
+
+bool existsAvailable() {
+  return !blocked[0] || !blocked[1] || !blocked[2];
+}
+
+bool allTasksCompleted() {
+  return completedTask[0] &amp;&amp; completedTask[1];
+}
+
+void resetCurrentProposals() {
+  if (activeTask == 0) {
+    proposed0[0] = false;
+    proposed0[1] = false;
+    proposed0[2] = false;
+  } else {
+    proposed1[0] = false;
+    proposed1[1] = false;
+    proposed1[2] = false;
+  }
+}
+
+void markProposed(drone_t id) {
+  if (activeTask == 0) {
+    proposed0[id] = true;
+  } else {
+    proposed1[id] = true;
+  }
+}
+
+bool allAvailableProposed() {
+  if (activeTask == 0) {
+    return (blocked[0] || proposed0[0]) &amp;&amp; (blocked[1] || proposed0[1]) &amp;&amp; (blocked[2] || proposed0[2]);
+  } else {
+    return (blocked[0] || proposed1[0]) &amp;&amp; (blocked[1] || proposed1[1]) &amp;&amp; (blocked[2] || proposed1[2]);
+  }
+}
+
+int bidOf(task_t t, drone_t d) {
+  if (t == 0) {
+    if (d == 0) return bid0[0];
+    if (d == 1) return bid0[1];
+    return bid0[2];
+  } else {
+    if (d == 0) return bid1[0];
+    if (d == 1) return bid1[1];
+    return bid1[2];
+  }
+}
+
+int execTimeOf(task_t t, drone_t d) {
+  if (t == 0) {
+    if (d == 0) return exec0[0];
+    if (d == 1) return exec0[1];
+    return exec0[2];
+  } else {
+    if (d == 0) return exec1[0];
+    if (d == 1) return exec1[1];
+    return exec1[2];
+  }
+}
+
+int selectBestAvailable() {
+  if (!blocked[0] &amp;&amp; bidOf(activeTask, 0) &lt;= bidOf(activeTask, 1) &amp;&amp; bidOf(activeTask, 0) &lt;= bidOf(activeTask, 2)) return 0;
+  if (!blocked[1] &amp;&amp; (blocked[0] || bidOf(activeTask, 1) &lt;= bidOf(activeTask, 0)) &amp;&amp; (blocked[2] || bidOf(activeTask, 1) &lt;= bidOf(activeTask, 2))) return 1;
+  if (!blocked[2]) return 2;
+  return -1;
+}
+</declaration>
+<template>
+<name>Manager</name>
+<declaration>clock x;
+clock w;</declaration>
+<location id="m0" x="0" y="0"><name x="-10" y="-30">Idle</name></location>
+<location id="m1" x="170" y="0"><name x="145" y="-30">Prepared</name></location>
+<location id="m2" x="350" y="0"><name x="320" y="-30">Announcing</name></location>
+<location id="m3" x="560" y="0"><name x="520" y="-30">CollectingBids</name><label kind="invariant" x="530" y="20">x &lt;= COLLECT_T</label></location>
+<location id="m4" x="790" y="0"><name x="770" y="-30">Awarding</name></location>
+<location id="m5" x="1020" y="0"><name x="975" y="-30">WaitingCompletion</name><label kind="invariant" x="985" y="20">w &lt;= TIMEOUT_T</label></location>
+<location id="m6" x="1240" y="0"><name x="1210" y="-30">TaskCompleted</name></location>
+<location id="m7" x="1460" y="0"><name x="1440" y="-30">Completed</name></location>
+<location id="m8" x="1020" y="180"><name x="985" y="150">Reallocating</name></location>
+<location id="m9" x="790" y="180"><name x="775" y="150">Failed</name></location>
+<init ref="m0"/>
+
+<transition><source ref="m0"/><target ref="m1"/><label kind="guard" x="35" y="-45">existsAvailable()</label><label kind="assignment" x="45" y="10">activeTask = 0, resetCurrentProposals(), assignedToTask[0] = -1, assignedCount[0] = 0</label></transition>
+<transition><source ref="m1"/><target ref="m2"/><label kind="synchronisation" x="225" y="-20">cfp!</label><label kind="assignment" x="225" y="10">x = 0</label></transition>
+<transition><source ref="m2"/><target ref="m3"/><label kind="assignment" x="420" y="10">x = 0</label></transition>
+<transition><source ref="m3"/><target ref="m4"/><label kind="guard" x="635" y="-25">x &gt;= COLLECT_T &amp;&amp; allAvailableProposed() &amp;&amp; selectBestAvailable() &gt;= 0</label><label kind="assignment" x="635" y="10">assignedToTask[activeTask] = selectBestAvailable(), assignedCount[activeTask] = 1, assignmentsTotal++, w = 0</label></transition>
+<transition><source ref="m3"/><target ref="m9"/><label kind="guard" x="665" y="95">x &gt;= COLLECT_T &amp;&amp; allAvailableProposed() &amp;&amp; selectBestAvailable() == -1</label></transition>
+<transition><source ref="m4"/><target ref="m5"/><label kind="synchronisation" x="880" y="-20">award!</label><label kind="assignment" x="880" y="10">w = 0</label></transition>
+<transition><source ref="m5"/><target ref="m6"/><label kind="synchronisation" x="1105" y="-20">done?</label><label kind="assignment" x="1105" y="10">completedTask[activeTask] = true</label></transition>
+<transition><source ref="m6"/><target ref="m1"/><label kind="guard" x="1110" y="75">activeTask == 0 &amp;&amp; existsAvailable()</label><label kind="assignment" x="1110" y="100">activeTask = 1, resetCurrentProposals(), assignedToTask[1] = -1, assignedCount[1] = 0</label><nail x="1240" y="95"/><nail x="170" y="95"/></transition>
+<transition><source ref="m6"/><target ref="m7"/><label kind="guard" x="1305" y="-25">activeTask == 1</label></transition>
+<transition><source ref="m6"/><target ref="m9"/><label kind="guard" x="1050" y="140">activeTask == 0 &amp;&amp; !existsAvailable()</label></transition>
+<transition><source ref="m5"/><target ref="m8"/><label kind="guard" x="1050" y="70">w &gt;= TIMEOUT_T &amp;&amp; timeoutCount &lt; MAX_TIMEOUTS</label><label kind="synchronisation" x="1070" y="100">timeout!</label><label kind="assignment" x="1070" y="125">blocked[assignedToTask[activeTask]] = true, activeTasks[assignedToTask[activeTask]] = 0, assignedToTask[activeTask] = -1, assignedCount[activeTask] = 0, timeoutCount++</label></transition>
+<transition><source ref="m8"/><target ref="m1"/><label kind="guard" x="805" y="95">existsAvailable()</label><label kind="assignment" x="805" y="120">resetCurrentProposals()</label><nail x="1020" y="240"/><nail x="170" y="240"/></transition>
+<transition><source ref="m8"/><target ref="m9"/><label kind="guard" x="860" y="190">!existsAvailable()</label></transition>
+<transition><source ref="m5"/><target ref="m9"/><label kind="guard" x="905" y="205">w &gt;= TIMEOUT_T &amp;&amp; timeoutCount &gt;= MAX_TIMEOUTS</label></transition>
+<transition><source ref="m7"/><target ref="m7"/><label kind="guard" x="1460" y="30">true</label><nail x="1510" y="60"/><nail x="1410" y="60"/></transition>
+<transition><source ref="m9"/><target ref="m9"/><label kind="guard" x="790" y="210">true</label><nail x="840" y="240"/><nail x="740" y="240"/></transition>
+</template>
+<template>
+<name>Contractor</name>
+<parameter>const drone_t id</parameter>
+<declaration>clock e;</declaration>
+<location id="c0" x="0" y="360"><name x="-10" y="330">Idle</name></location>
+<location id="c1" x="220" y="360"><name x="190" y="330">Evaluating</name></location>
+<location id="c2" x="450" y="360"><name x="410" y="330">WaitingAward</name></location>
+<location id="c3" x="690" y="300"><name x="665" y="270">Executing</name></location>
+<location id="c4" x="690" y="500"><name x="655" y="470">Unavailable</name></location>
+<init ref="c0"/>
+
+<transition><source ref="c0"/><target ref="c1"/><label kind="guard" x="65" y="310">!blocked[id] &amp;&amp; !completedTask[activeTask]</label><label kind="synchronisation" x="80" y="335">cfp?</label></transition>
+<transition><source ref="c1"/><target ref="c2"/><label kind="assignment" x="285" y="375">markProposed(id)</label></transition>
+<transition><source ref="c2"/><target ref="c3"/><label kind="guard" x="525" y="285">assignedToTask[activeTask] == id</label><label kind="synchronisation" x="525" y="315">award?</label><label kind="assignment" x="540" y="340">e = 0, activeTasks[id]++</label></transition>
+<transition><source ref="c2"/><target ref="c0"/><label kind="guard" x="260" y="450">assignedToTask[activeTask] != id</label><label kind="synchronisation" x="260" y="425">award?</label><nail x="450" y="450"/><nail x="0" y="450"/></transition>
+<transition><source ref="c3"/><target ref="c0"/><label kind="guard" x="470" y="250">e &gt;= execTimeOf(activeTask, id)</label><label kind="synchronisation" x="500" y="275">done!</label><label kind="assignment" x="500" y="300">activeTasks[id]--</label><nail x="690" y="210"/><nail x="0" y="210"/></transition>
+<transition><source ref="c3"/><target ref="c4"/><label kind="synchronisation" x="720" y="400">timeout?</label></transition>
+<transition><source ref="c4"/><target ref="c4"/><label kind="guard" x="690" y="535">true</label><nail x="740" y="560"/><nail x="640" y="560"/></transition>
+</template>
+<system>Manager = Manager();
+D0 = Contractor(0);
+D1 = Contractor(1);
+D2 = Contractor(2);
+system Manager, D0, D1, D2;</system>
+<queries>
+<query><formula>A[] not deadlock</formula><comment>Deadlock freedom for the two-task CNP model.</comment></query>
+<query><formula>A[] assignedCount[0] &lt;= 1 &amp;&amp; assignedCount[1] &lt;= 1</formula><comment>Safety: each task has at most one active assignment.</comment></query>
+<query><formula>A[] activeTasks[0] &lt;= 1 &amp;&amp; activeTasks[1] &lt;= 1 &amp;&amp; activeTasks[2] &lt;= 1</formula><comment>Safety: no UAV executes more than one task at the same time.</comment></query>
+<query><formula>E&lt;&gt; completedTask[0] &amp;&amp; completedTask[1]</formula><comment>Reachability: both tasks can be completed.</comment></query>
+<query><formula>E&lt;&gt; timeoutCount &gt;= 1 &amp;&amp; completedTask[0] &amp;&amp; completedTask[1]</formula><comment>Diagnostic: at least one timeout occurs and both tasks are eventually completed.</comment></query>
+<query><formula>A[] timeoutCount &lt;= MAX_TIMEOUTS</formula><comment>Bounded recovery: the protocol cannot exceed the configured timeout bound.</comment></query>
+<query><formula>A[] completedTask[0] imply assignedToTask[0] &gt;= 0</formula><comment>Completion consistency for Task 0.</comment></query>
+<query><formula>A[] completedTask[1] imply assignedToTask[1] &gt;= 0</formula><comment>Completion consistency for Task 1.</comment></query>
+</queries>
+</nta>

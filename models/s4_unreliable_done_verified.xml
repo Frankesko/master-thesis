@@ -1,0 +1,349 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE nta PUBLIC "-//Uppaal Team//DTD Flat System 1.6//EN" "http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd">
+<nta>
+  <declaration><![CDATA[
+/*
+ * S4 verified ASYNC REDUCED CLEAN model - unique filename.
+ * Completion reporting is asynchronous through a pending completion flag.
+ */
+
+const int DRONES = 3;
+const int TASKS = 2;
+
+typedef int[0,DRONES-1] drone_t;
+typedef int[0,TASKS-1] task_t;
+
+const int EXEC_TIME = 2;
+const int MANAGER_TIMEOUT = 5;
+const int MIN_NET_DELAY = 1;
+const int MAX_NET_DELAY = 2;
+const int RETRY_DELAY = 1;
+const int MAX_RETRIES = 1;
+const int MAX_TIMEOUTS = 2;
+
+broadcast chan award[TASKS][DRONES];
+
+int assignedToTask[TASKS] = {-1, -1};
+int assignedCount[TASKS] = {0, 0};
+int activeTasks[DRONES] = {0, 0, 0};
+
+bool reserved[DRONES] = {false, false, false};
+
+bool physicallyCompleted[TASKS] = {false, false};
+bool managerCompleted[TASKS] = {false, false};
+
+bool pendingDone[TASKS] = {false, false};
+
+int retryCount[TASKS] = {0, 0};
+int timeoutCount = 0;
+
+bool doneLost = false;
+bool doneDelayed = false;
+bool retryUsed = false;
+bool staleDoneDiscarded = false;
+bool reportAbandoned = false;
+
+bool candidate(int d) {
+  return !reserved[d] && activeTasks[d] == 0;
+}
+
+int selectBest(int t) {
+  if (t == 0) {
+    if (candidate(2)) return 2;
+    if (candidate(1)) return 1;
+    if (candidate(0)) return 0;
+  } else {
+    if (candidate(1)) return 1;
+    if (candidate(2)) return 2;
+    if (candidate(0)) return 0;
+  }
+  return -1;
+}
+
+void assignTask(int t) {
+  int d;
+  d = selectBest(t);
+  assignedToTask[t] = d;
+  assignedCount[t] = 1;
+  reserved[d] = true;
+  activeTasks[d] = 1;
+}
+
+void releaseAssignment(int t) {
+  int d;
+  d = assignedToTask[t];
+  if (d >= 0) {
+    reserved[d] = false;
+    activeTasks[d] = 0;
+  }
+  assignedToTask[t] = -1;
+  assignedCount[t] = 0;
+}
+
+void managerTimeout(int t) {
+  releaseAssignment(t);
+  timeoutCount++;
+}
+
+void physicalFinish(int t, int d) {
+  physicallyCompleted[t] = true;
+  activeTasks[d] = 0;
+  pendingDone[t] = true;
+  retryCount[t] = 0;
+}
+
+void abandonReport(int t, int d) {
+  reportAbandoned = true;
+  reserved[d] = false;
+}
+
+void completeAtManager(int t) {
+  managerCompleted[t] = true;
+  assignedCount[t] = 0;
+  if (assignedToTask[t] >= 0) {
+    reserved[assignedToTask[t]] = false;
+  }
+}
+  ]]></declaration>
+
+  <template>
+    <name>Manager</name>
+    <parameter>int t</parameter>
+    <declaration><![CDATA[
+clock m;
+    ]]></declaration>
+    <location id="M_Select" x="-380" y="-60">
+      <name x="-400" y="-90">Select</name>
+    </location>
+    <location id="M_WaitingDone" x="-80" y="-60">
+      <name x="-130" y="-90">WaitingDone</name>
+    </location>
+    <location id="M_Completed" x="220" y="-120">
+      <name x="190" y="-150">Completed</name>
+    </location>
+    <location id="M_Failed" x="220" y="40">
+      <name x="200" y="10">Failed</name>
+    </location>
+    <init ref="M_Select"/>
+
+    <transition>
+      <source ref="M_Select"/>
+      <target ref="M_WaitingDone"/>
+      <label kind="guard" x="-330" y="-100"><![CDATA[!managerCompleted[t] && selectBest(t) >= 0]]></label>
+      <label kind="synchronisation" x="-320" y="-80"><![CDATA[award[t][selectBest(t)]!]]></label>
+      <label kind="assignment" x="-320" y="-60"><![CDATA[assignTask(t), m = 0]]></label>
+    </transition>
+
+    <transition>
+      <source ref="M_Select"/>
+      <target ref="M_Completed"/>
+      <label kind="guard" x="-210" y="-180"><![CDATA[managerCompleted[t]]]></label>
+    </transition>
+
+    <transition>
+      <source ref="M_Select"/>
+      <target ref="M_Failed"/>
+      <label kind="guard" x="-210" y="20"><![CDATA[!managerCompleted[t] && selectBest(t) == -1]]></label>
+    </transition>
+
+    <transition>
+      <source ref="M_WaitingDone"/>
+      <target ref="M_Completed"/>
+      <label kind="guard" x="20" y="-140"><![CDATA[managerCompleted[t]]]></label>
+    </transition>
+
+    <transition>
+      <source ref="M_WaitingDone"/>
+      <target ref="M_Select"/>
+      <label kind="guard" x="-280" y="40"><![CDATA[!managerCompleted[t] && m >= MANAGER_TIMEOUT && timeoutCount < MAX_TIMEOUTS]]></label>
+      <label kind="assignment" x="-280" y="60"><![CDATA[managerTimeout(t)]]></label>
+    </transition>
+
+    <transition>
+      <source ref="M_WaitingDone"/>
+      <target ref="M_Failed"/>
+      <label kind="guard" x="20" y="40"><![CDATA[!managerCompleted[t] && m >= MANAGER_TIMEOUT && timeoutCount >= MAX_TIMEOUTS]]></label>
+      <label kind="assignment" x="20" y="60"><![CDATA[releaseAssignment(t)]]></label>
+    </transition>
+
+    <transition>
+      <source ref="M_Completed"/>
+      <target ref="M_Completed"/>
+      <label kind="guard" x="250" y="-170"><![CDATA[true]]></label>
+    </transition>
+
+    <transition>
+      <source ref="M_Failed"/>
+      <target ref="M_Failed"/>
+      <label kind="guard" x="250" y="80"><![CDATA[true]]></label>
+    </transition>
+  </template>
+
+  <template>
+    <name>Drone</name>
+    <parameter>int id</parameter>
+    <declaration><![CDATA[
+clock e;
+clock r;
+int currentTask = -1;
+    ]]></declaration>
+
+    <location id="D_Idle" x="-420" y="0">
+      <name x="-440" y="-30">Idle</name>
+    </location>
+    <location id="D_Executing" x="-100" y="0">
+      <name x="-140" y="-30">Executing</name>
+    </location>
+    <location id="D_ReportingDone" x="230" y="0">
+      <name x="180" y="-30">ReportingDone</name>
+    </location>
+    <init ref="D_Idle"/>
+
+    <transition>
+      <source ref="D_Idle"/>
+      <target ref="D_Executing"/>
+      <label kind="synchronisation" x="-350" y="-80"><![CDATA[award[0][id]?]]></label>
+      <label kind="assignment" x="-350" y="-60"><![CDATA[currentTask = 0, e = 0]]></label>
+    </transition>
+
+    <transition>
+      <source ref="D_Idle"/>
+      <target ref="D_Executing"/>
+      <label kind="synchronisation" x="-350" y="40"><![CDATA[award[1][id]?]]></label>
+      <label kind="assignment" x="-350" y="60"><![CDATA[currentTask = 1, e = 0]]></label>
+    </transition>
+
+    <transition>
+      <source ref="D_Executing"/>
+      <target ref="D_ReportingDone"/>
+      <label kind="guard" x="-40" y="-80"><![CDATA[e >= EXEC_TIME]]></label>
+      <label kind="assignment" x="-40" y="-60"><![CDATA[physicalFinish(currentTask, id), r = 0]]></label>
+    </transition>
+
+    <transition>
+      <source ref="D_ReportingDone"/>
+      <target ref="D_Idle"/>
+      <label kind="guard" x="-90" y="-160"><![CDATA[managerCompleted[currentTask]]]></label>
+      <label kind="assignment" x="-90" y="-140"><![CDATA[reserved[id] = false, currentTask = -1]]></label>
+    </transition>
+
+    <transition>
+      <source ref="D_ReportingDone"/>
+      <target ref="D_ReportingDone"/>
+      <label kind="guard" x="190" y="70"><![CDATA[!managerCompleted[currentTask] && r >= RETRY_DELAY && retryCount[currentTask] < MAX_RETRIES]]></label>
+      <label kind="assignment" x="190" y="90"><![CDATA[retryCount[currentTask]++, retryUsed = true, pendingDone[currentTask] = true, r = 0]]></label>
+    </transition>
+
+    <transition>
+      <source ref="D_ReportingDone"/>
+      <target ref="D_Idle"/>
+      <label kind="guard" x="-20" y="120"><![CDATA[!managerCompleted[currentTask] && r >= RETRY_DELAY && retryCount[currentTask] >= MAX_RETRIES]]></label>
+      <label kind="assignment" x="-20" y="140"><![CDATA[abandonReport(currentTask, id), currentTask = -1]]></label>
+    </transition>
+  </template>
+
+  <template>
+    <name>DoneChannel</name>
+    <parameter>int t</parameter>
+    <declaration><![CDATA[
+clock d;
+    ]]></declaration>
+
+    <location id="C_Idle" x="-220" y="0">
+      <name x="-240" y="-30">Idle</name>
+    </location>
+    <location id="C_InTransit" x="100" y="0">
+      <name x="60" y="-30">InTransit</name>
+    </location>
+    <init ref="C_Idle"/>
+
+    <transition>
+      <source ref="C_Idle"/>
+      <target ref="C_InTransit"/>
+      <label kind="guard" x="-150" y="-80"><![CDATA[pendingDone[t]]]></label>
+      <label kind="assignment" x="-150" y="-60"><![CDATA[pendingDone[t] = false, d = 0]]></label>
+    </transition>
+
+    <transition>
+      <source ref="C_InTransit"/>
+      <target ref="C_Idle"/>
+      <label kind="guard" x="-50" y="-140"><![CDATA[d >= MIN_NET_DELAY && d <= MAX_NET_DELAY]]></label>
+      <label kind="assignment" x="-50" y="-120"><![CDATA[completeAtManager(t), doneDelayed = true]]></label>
+    </transition>
+
+    <transition>
+      <source ref="C_InTransit"/>
+      <target ref="C_Idle"/>
+      <label kind="guard" x="-20" y="70"><![CDATA[d <= MAX_NET_DELAY]]></label>
+      <label kind="assignment" x="-20" y="90"><![CDATA[doneLost = true]]></label>
+    </transition>
+
+    <transition>
+      <source ref="C_InTransit"/>
+      <target ref="C_Idle"/>
+      <label kind="guard" x="-20" y="140"><![CDATA[d > MAX_NET_DELAY]]></label>
+      <label kind="assignment" x="-20" y="160"><![CDATA[staleDoneDiscarded = true]]></label>
+    </transition>
+  </template>
+
+  <system><![CDATA[
+M0 = Manager(0);
+M1 = Manager(1);
+
+D0 = Drone(0);
+D1 = Drone(1);
+D2 = Drone(2);
+
+DoneCh0 = DoneChannel(0);
+DoneCh1 = DoneChannel(1);
+
+system M0, M1, D0, D1, D2, DoneCh0, DoneCh1;
+  ]]></system>
+
+  <queries>
+    <query>
+      <formula>A[] not deadlock</formula>
+      <comment>Deadlock freedom under unreliable asynchronous completion reporting.</comment>
+    </query>
+    <query>
+      <formula>A[] assignedCount[0] &lt;= 1 &amp;&amp; assignedCount[1] &lt;= 1</formula>
+      <comment>Each task has at most one active assignment.</comment>
+    </query>
+    <query>
+      <formula>A[] activeTasks[0] &lt;= 1 &amp;&amp; activeTasks[1] &lt;= 1 &amp;&amp; activeTasks[2] &lt;= 1</formula>
+      <comment>No UAV executes more than one task at the same time.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; doneLost</formula>
+      <comment>A completion message can be lost.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; doneDelayed</formula>
+      <comment>A completion message can be delivered after a bounded delay.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; retryUsed</formula>
+      <comment>A reporting retry can be used.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; staleDoneDiscarded</formula>
+      <comment>A stale completion message can be discarded.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; reportAbandoned</formula>
+      <comment>A UAV can stop reporting after bounded retries.</comment>
+    </query>
+    <query>
+      <formula>E&lt;&gt; doneLost &amp;&amp; managerCompleted[0]</formula>
+      <comment>Task 0 can still be completed at the manager level after at least one lost done message.</comment>
+    </query>
+    <query>
+      <formula>A[] managerCompleted[0] imply physicallyCompleted[0]</formula>
+      <comment>If the manager considers task 0 completed, then it was physically completed.</comment>
+    </query>
+    <query>
+      <formula>A[] managerCompleted[1] imply physicallyCompleted[1]</formula>
+      <comment>If the manager considers task 1 completed, then it was physically completed.</comment>
+    </query>
+  </queries>
+</nta>
