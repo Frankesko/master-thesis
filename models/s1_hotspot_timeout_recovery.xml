@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE nta PUBLIC '-//Uppaal Team//DTD Flat System 1.6//EN' 'http://www.it.uu.se/research/group/darts/uppaal/flat-1_6.dtd'>
 <nta>
-<declaration>// CNP-v1: Contract Net Protocol with timeout and reallocation.
+	<declaration>// CNP-v1: Contract Net Protocol with timeout and reallocation.
 // The initially best drone D0 is too slow; the manager times out and reallocates.
 
 const int N = 3;
@@ -43,62 +43,213 @@ int selectBestAvailable() {
   return -1;
 }
 </declaration>
-<template>
-<name>Manager</name>
-<declaration>clock x;
+	<template>
+		<name>Manager</name>
+		<declaration>clock x;
 clock w;</declaration>
-<location id="m0" x="0" y="0"><name x="-10" y="-30">Idle</name></location>
-<location id="m1" x="180" y="0"><name x="160" y="-30">Announcing</name></location>
-<location id="m2" x="390" y="0"><name x="350" y="-30">CollectingBids</name><label kind="invariant" x="360" y="20">x &lt;= COLLECT_T</label></location>
-<location id="m3" x="620" y="0"><name x="600" y="-30">Awarding</name></location>
-<location id="m4" x="850" y="0"><name x="805" y="-30">WaitingCompletion</name><label kind="invariant" x="815" y="20">w &lt;= TIMEOUT_T</label></location>
-<location id="m5" x="1090" y="0"><name x="1070" y="-30">Completed</name></location>
-<location id="m6" x="850" y="170"><name x="815" y="140">Reallocating</name></location>
-<location id="m7" x="620" y="170"><name x="605" y="140">Failed</name></location>
-<init ref="m0"/>
-<transition><source ref="m0"/><target ref="m1"/><label kind="guard" x="45" y="-45">existsAvailable()</label><label kind="synchronisation" x="70" y="-20">cfp!</label><label kind="assignment" x="70" y="10">x = 0, proposed[0] = false, proposed[1] = false, proposed[2] = false, assignedTo = -1, assignedCount = 0, completed = false</label></transition>
-<transition><source ref="m1"/><target ref="m2"/><label kind="assignment" x="255" y="10">x = 0</label></transition>
-<transition><source ref="m2"/><target ref="m3"/><label kind="guard" x="465" y="-25">x &gt;= COLLECT_T &amp;&amp; allAvailableProposed() &amp;&amp; selectBestAvailable() &gt;= 0</label><label kind="assignment" x="465" y="10">assignedTo = selectBestAvailable(), assignedCount = 1, assignmentsTotal++, w = 0</label></transition>
-<transition><source ref="m2"/><target ref="m7"/><label kind="guard" x="500" y="95">x &gt;= COLLECT_T &amp;&amp; allAvailableProposed() &amp;&amp; selectBestAvailable() == -1</label></transition>
-<transition><source ref="m3"/><target ref="m4"/><label kind="synchronisation" x="710" y="-20">award!</label><label kind="assignment" x="710" y="10">w = 0</label></transition>
-<transition><source ref="m4"/><target ref="m5"/><label kind="synchronisation" x="945" y="-20">done?</label><label kind="assignment" x="945" y="10">completed = true</label></transition>
-<transition><source ref="m4"/><target ref="m6"/><label kind="guard" x="880" y="70">w &gt;= TIMEOUT_T &amp;&amp; !completed &amp;&amp; timeoutCount &lt; MAX_TIMEOUTS</label><label kind="synchronisation" x="900" y="100">timeout!</label><label kind="assignment" x="900" y="125">blocked[assignedTo] = true, assignedTo = -1, assignedCount = 0, timeoutCount++</label></transition>
-<transition><source ref="m6"/><target ref="m1"/><label kind="guard" x="700" y="95">existsAvailable()</label><label kind="synchronisation" x="700" y="120">cfp!</label><label kind="assignment" x="700" y="145">x = 0, proposed[0] = false, proposed[1] = false, proposed[2] = false</label></transition>
-<transition><source ref="m6"/><target ref="m7"/><label kind="guard" x="730" y="190">!existsAvailable()</label></transition>
-<transition><source ref="m5"/><target ref="m5"/><label kind="guard" x="1090" y="30">true</label><nail x="1140" y="60"/><nail x="1040" y="60"/></transition>
-<transition><source ref="m7"/><target ref="m7"/><label kind="guard" x="620" y="200">true</label><nail x="670" y="230"/><nail x="570" y="230"/></transition>
-</template>
-<template>
-<name>Contractor</name>
-<parameter>const drone_t id</parameter>
-<declaration>clock e;</declaration>
-<location id="c0" x="0" y="320"><name x="-10" y="290">Idle</name></location>
-<location id="c1" x="210" y="320"><name x="180" y="290">Evaluating</name></location>
-<location id="c2" x="430" y="320"><name x="390" y="290">WaitingAward</name></location>
-<location id="c3" x="660" y="250"><name x="635" y="220">Executing</name><label kind="invariant" x="635" y="275">e &lt;= execTime[id]</label></location>
-<location id="c4" x="900" y="250"><name x="885" y="220">Done</name></location>
-<location id="c5" x="660" y="430"><name x="625" y="400">Unavailable</name></location>
-<init ref="c0"/>
-<transition><source ref="c0"/><target ref="c1"/><label kind="guard" x="65" y="270">!blocked[id] &amp;&amp; !completed</label><label kind="synchronisation" x="80" y="295">cfp?</label></transition>
-<transition><source ref="c1"/><target ref="c2"/><label kind="assignment" x="270" y="335">proposed[id] = true</label></transition>
-<transition><source ref="c2"/><target ref="c3"/><label kind="synchronisation" x="505" y="265">award?</label><label kind="guard" x="505" y="235">assignedTo == id</label><label kind="assignment" x="520" y="290">e = 0</label></transition>
-<transition><source ref="c2"/><target ref="c0"/><label kind="synchronisation" x="250" y="385">award?</label><label kind="guard" x="250" y="410">assignedTo != id</label><nail x="430" y="410"/><nail x="0" y="410"/></transition>
-<transition><source ref="c3"/><target ref="c4"/><label kind="guard" x="735" y="225">e &gt;= execTime[id]</label><label kind="synchronisation" x="735" y="255">done!</label></transition>
-<transition><source ref="c3"/><target ref="c5"/><label kind="synchronisation" x="690" y="350">timeout?</label></transition>
-<transition><source ref="c4"/><target ref="c4"/><label kind="guard" x="900" y="285">true</label><nail x="950" y="310"/><nail x="850" y="310"/></transition>
-<transition><source ref="c5"/><target ref="c5"/><label kind="guard" x="660" y="465">true</label><nail x="710" y="490"/><nail x="610" y="490"/></transition>
-</template>
-<system>Manager = Manager();
+		<location id="id0" x="0" y="0">
+			<name x="-10" y="-30">Idle</name>
+		</location>
+		<location id="id1" x="180" y="0">
+			<name x="160" y="-30">Announcing</name>
+		</location>
+		<location id="id2" x="390" y="0">
+			<name x="350" y="-30">CollectingBids</name>
+			<label kind="invariant" x="360" y="20">x &lt;= COLLECT_T</label>
+		</location>
+		<location id="id3" x="620" y="0">
+			<name x="600" y="-30">Awarding</name>
+		</location>
+		<location id="id4" x="850" y="0">
+			<name x="805" y="-30">WaitingCompletion</name>
+			<label kind="invariant" x="815" y="20">w &lt;= TIMEOUT_T</label>
+		</location>
+		<location id="id5" x="1090" y="0">
+			<name x="1070" y="-30">Completed</name>
+		</location>
+		<location id="id6" x="850" y="170">
+			<name x="815" y="140">Reallocating</name>
+		</location>
+		<location id="id7" x="620" y="170">
+			<name x="605" y="140">Failed</name>
+		</location>
+		<init ref="id0"/>
+		<transition id="id8">
+			<source ref="id0"/>
+			<target ref="id1"/>
+			<label kind="guard" x="45" y="-45">existsAvailable()</label>
+			<label kind="synchronisation" x="70" y="-20">cfp!</label>
+			<label kind="assignment" x="70" y="10">x = 0, proposed[0] = false, proposed[1] = false, proposed[2] = false, assignedTo = -1, assignedCount = 0, completed = false</label>
+		</transition>
+		<transition id="id9">
+			<source ref="id1"/>
+			<target ref="id2"/>
+			<label kind="assignment" x="255" y="10">x = 0</label>
+		</transition>
+		<transition id="id10">
+			<source ref="id2"/>
+			<target ref="id3"/>
+			<label kind="guard" x="465" y="-25">x &gt;= COLLECT_T &amp;&amp; allAvailableProposed() &amp;&amp; selectBestAvailable() &gt;= 0</label>
+			<label kind="assignment" x="465" y="10">assignedTo = selectBestAvailable(), assignedCount = 1, assignmentsTotal++, w = 0</label>
+		</transition>
+		<transition id="id11">
+			<source ref="id2"/>
+			<target ref="id7"/>
+			<label kind="guard" x="500" y="95">x &gt;= COLLECT_T &amp;&amp; allAvailableProposed() &amp;&amp; selectBestAvailable() == -1</label>
+		</transition>
+		<transition id="id12">
+			<source ref="id3"/>
+			<target ref="id4"/>
+			<label kind="synchronisation" x="710" y="-20">award!</label>
+			<label kind="assignment" x="710" y="10">w = 0</label>
+		</transition>
+		<transition id="id13">
+			<source ref="id4"/>
+			<target ref="id5"/>
+			<label kind="synchronisation" x="945" y="-20">done?</label>
+			<label kind="assignment" x="945" y="10">completed = true</label>
+		</transition>
+		<transition id="id14">
+			<source ref="id4"/>
+			<target ref="id6"/>
+			<label kind="guard" x="880" y="70">w &gt;= TIMEOUT_T &amp;&amp; !completed &amp;&amp; timeoutCount &lt; MAX_TIMEOUTS</label>
+			<label kind="synchronisation" x="900" y="100">timeout!</label>
+			<label kind="assignment" x="900" y="125">blocked[assignedTo] = true, assignedTo = -1, assignedCount = 0, timeoutCount++</label>
+		</transition>
+		<transition id="id15">
+			<source ref="id6"/>
+			<target ref="id1"/>
+			<label kind="guard" x="700" y="95">existsAvailable()</label>
+			<label kind="synchronisation" x="700" y="120">cfp!</label>
+			<label kind="assignment" x="700" y="145">x = 0, proposed[0] = false, proposed[1] = false, proposed[2] = false</label>
+		</transition>
+		<transition id="id16">
+			<source ref="id6"/>
+			<target ref="id7"/>
+			<label kind="guard" x="730" y="190">!existsAvailable()</label>
+		</transition>
+		<transition id="id17">
+			<source ref="id5"/>
+			<target ref="id5"/>
+			<label kind="guard" x="1090" y="30">true</label>
+			<nail x="1140" y="60"/>
+			<nail x="1040" y="60"/>
+		</transition>
+		<transition id="id18">
+			<source ref="id7"/>
+			<target ref="id7"/>
+			<label kind="guard" x="620" y="200">true</label>
+			<nail x="670" y="230"/>
+			<nail x="570" y="230"/>
+		</transition>
+	</template>
+	<template>
+		<name>Contractor</name>
+		<parameter>const drone_t id</parameter>
+		<declaration>clock e;</declaration>
+		<location id="id19" x="0" y="320">
+			<name x="-10" y="290">Idle</name>
+		</location>
+		<location id="id20" x="210" y="320">
+			<name x="180" y="290">Evaluating</name>
+		</location>
+		<location id="id21" x="430" y="320">
+			<name x="390" y="290">WaitingAward</name>
+		</location>
+		<location id="id22" x="660" y="250">
+			<name x="635" y="220">Executing</name>
+			<label kind="invariant" x="635" y="275">e &lt;= execTime[id]</label>
+		</location>
+		<location id="id23" x="900" y="250">
+			<name x="885" y="220">Done</name>
+		</location>
+		<location id="id24" x="660" y="430">
+			<name x="625" y="400">Unavailable</name>
+		</location>
+		<init ref="id19"/>
+		<transition id="id25">
+			<source ref="id19"/>
+			<target ref="id20"/>
+			<label kind="guard" x="65" y="270">!blocked[id] &amp;&amp; !completed</label>
+			<label kind="synchronisation" x="80" y="295">cfp?</label>
+		</transition>
+		<transition id="id26">
+			<source ref="id20"/>
+			<target ref="id21"/>
+			<label kind="assignment" x="270" y="335">proposed[id] = true</label>
+		</transition>
+		<transition id="id27">
+			<source ref="id21"/>
+			<target ref="id22"/>
+			<label kind="guard" x="505" y="235">assignedTo == id</label>
+			<label kind="synchronisation" x="505" y="265">award?</label>
+			<label kind="assignment" x="520" y="290">e = 0</label>
+		</transition>
+		<transition id="id28">
+			<source ref="id21"/>
+			<target ref="id19"/>
+			<label kind="guard" x="250" y="410">assignedTo != id</label>
+			<label kind="synchronisation" x="250" y="385">award?</label>
+			<nail x="430" y="410"/>
+			<nail x="0" y="410"/>
+		</transition>
+		<transition id="id29">
+			<source ref="id22"/>
+			<target ref="id23"/>
+			<label kind="guard" x="735" y="225">e &gt;= execTime[id]</label>
+			<label kind="synchronisation" x="735" y="255">done!</label>
+		</transition>
+		<transition id="id30">
+			<source ref="id22"/>
+			<target ref="id24"/>
+			<label kind="synchronisation" x="690" y="350">timeout?</label>
+		</transition>
+		<transition id="id31">
+			<source ref="id23"/>
+			<target ref="id23"/>
+			<label kind="guard" x="900" y="285">true</label>
+			<nail x="950" y="310"/>
+			<nail x="850" y="310"/>
+		</transition>
+		<transition id="id32">
+			<source ref="id24"/>
+			<target ref="id24"/>
+			<label kind="guard" x="660" y="465">true</label>
+			<nail x="710" y="490"/>
+			<nail x="610" y="490"/>
+		</transition>
+	</template>
+	<system>M = Manager();
 D0 = Contractor(0);
 D1 = Contractor(1);
 D2 = Contractor(2);
 system Manager, D0, D1, D2;</system>
-<queries>
-<query><formula>A[] not deadlock</formula><comment>Operational deadlock freedom, with terminal self-loops used to avoid treating successful termination as deadlock.</comment></query>
-<query><formula>A[] assignedCount &lt;= 1</formula><comment>Safety: the single task is never assigned to more than one drone at the same time.</comment></query>
-<query><formula>E&lt;&gt; completed</formula><comment>Reachability: there exists an execution where the task is completed after possible reallocation.</comment></query>
-<query><formula>A[] completed imply assignedTo &gt;= 0</formula><comment>Correctness: if completed, the task has a valid assignee.</comment></query>
-<query><formula>A[] timeoutCount &lt;= MAX_TIMEOUTS</formula><comment>Bounded recovery: the protocol does not reallocate forever.</comment></query>
-<query><formula>E&lt;&gt; timeoutCount &gt;= 1 &amp;&amp; completed</formula><comment>Diagnostic: there is a run in which timeout occurs and the task is later completed.</comment></query>
-</queries>
+	<queries>
+		<query>
+			<formula>A[] not deadlock</formula>
+			<comment>Operational deadlock freedom, with terminal self-loops used to avoid treating successful termination as deadlock.</comment>
+			<result outcome="success" type="quality" timestamp="2026-05-13 12:35:47 +0200">
+			</result>
+		</query>
+		<query>
+			<formula>A[] assignedCount &lt;= 1</formula>
+			<comment>Safety: the single task is never assigned to more than one drone at the same time.</comment>
+		</query>
+		<query>
+			<formula>E&lt;&gt; completed</formula>
+			<comment>Reachability: there exists an execution where the task is completed after possible reallocation.</comment>
+		</query>
+		<query>
+			<formula>A[] completed imply assignedTo &gt;= 0</formula>
+			<comment>Correctness: if completed, the task has a valid assignee.</comment>
+		</query>
+		<query>
+			<formula>A[] timeoutCount &lt;= MAX_TIMEOUTS</formula>
+			<comment>Bounded recovery: the protocol does not reallocate forever.</comment>
+		</query>
+		<query>
+			<formula>E&lt;&gt; timeoutCount &gt;= 1 &amp;&amp; completed</formula>
+			<comment>Diagnostic: there is a run in which timeout occurs and the task is later completed.</comment>
+		</query>
+	</queries>
 </nta>
