@@ -8,6 +8,8 @@ UPPAAL models developed for the master thesis Decentralized and Self-Organizing 
 - `s3_parallel_wildfire_verified.xml`: concurrent task allocation with reservation.
 - `s4_unreliable_done_naive.xml`: unreliable completion reporting with possible deadlock.
 - `s4_unreliable_done_verified.xml`: asynchronous completion reporting with bounded retry/abandon behavior.
+- `s5_reservation_leak_naive.xml`: reservation without lease management, exposing a reachable reservation leak.
+- `s5_reservation_lease_verified.xml`: reservation with bounded lease and explicit release of stale reservations.
 
 ## Verification Results
 The file `verification_results_complete.md` summarizes the UPPAAL queries and verification results.
